@@ -1,3 +1,4 @@
+import { initialExecutionMode, localExample, runLocalCode, type ExecutionMode } from './unkernelExecution'
 import { CodeLanguage, LANGUAGES } from "./constants";
 import { Example } from "./examples";
 
@@ -21,7 +22,12 @@ export const runCode = async (
   codeLanguage: CodeLanguage,
   turnstileToken: string,
   onUpdate?: (resp: ExecutionResponse) => void,
+  execution?: { mode: ExecutionMode },
 ): Promise<ExecutionResponse> => {
+  if (execution?.mode === 'unkernel' || initialExecutionMode() === 'unkernel') {
+    if (codeLanguage !== CodeLanguage.JAVASCRIPT) return { error: 'Browser-local mode supports JavaScript only.' }
+    return runLocalCode(code, onUpdate)
+  }
   if (codeLanguage === CodeLanguage.PLAYWRIGHT_TEST)
     codeLanguage = CodeLanguage.JAVASCRIPT
   const headers: Record<string, string> = {
@@ -121,6 +127,7 @@ const fetchSharedCode = async (code: string): Promise<string | null> => {
 }
 
 export const determineCode = async (setCode: ((code: string) => void), examples: Example[]): Promise<void> => {
+  if (initialExecutionMode() === 'unkernel') return setCode(localExample())
   const urlParams = new URLSearchParams(window.location.search);
   const localStorageCode = window.localStorage && window.localStorage.getItem("code")
   if (urlParams.has("s")) {

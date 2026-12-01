@@ -1,0 +1,9 @@
+{
+  "name": "try-playwright-browser-assets",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "unkernel": "0.2.0-261127-3b71fa5"
+  }
+}

@@ -1,5 +1,5 @@
 import { useState, useContext, useEffect, useRef } from 'react';
-import { Col, Container, Content, CustomProvider, Grid, HStack, IconButton, Loader, Panel, Row } from 'rsuite'
+import { Col, Container, Content, CustomProvider, Grid, HStack, IconButton, Loader, Panel, Row, SelectPicker } from 'rsuite'
 import PlayIcon from '@rsuite/icons/PlayOutline';
 
 import { ExecutionResponse, runCode, trackEvent } from '../../utils'
@@ -13,6 +13,10 @@ import { CodeContext } from '../CodeContext'
 import CodeLanguageSelector from '../CodeLanguageSelector';
 import useDarkMode from '../../hooks/useDarkMode';
 import styles from './index.module.css'
+import { CodeLanguage } from '../../constants'
+import { LOCAL_ONLY, localExample, cancelLocalExecution,
+  prepareLocalKernel, resetLocalKernel, releaseLocalFiles, type ExecutionMode } from '../../unkernelExecution'
+import LocalProgress from '../LocalProgress'
 
 const VITE_TURNSTILE_SITEKEY = '0x4AAAAAAA_K0T_2LZ0rgUtv';
 
@@ -24,7 +28,11 @@ const filledPanelBody = {
 } as const
 
 const App: React.FunctionComponent = () => {
-  const { getCode, onChangeRightPanelMode, codeLanguage, onLanguageChange } = useContext(CodeContext)
+  const { getCode, onChange, onChangeRightPanelMode, codeLanguage, onLanguageChange,
+    executionMode, onExecutionModeChange } = useContext(CodeContext)
+  const local = executionMode === 'unkernel'
+  const [kernelError, setKernelError] = useState('')
+  const [resetting, setResetting] = useState(false)
   const [loading, setLoading] = useState<boolean>(false)
   const [running, setRunning] = useState<boolean>(false)
   const [resp, setResponse] = useState<ExecutionResponse|null>(null)
@@ -34,7 +42,7 @@ const App: React.FunctionComponent = () => {
   const turnstileRef = useRef<HTMLDivElement>(null)
   const gateRef = useRef<TurnstileGate | null>(null)
 
-  if (!gateRef.current) {
+  if (!LOCAL_ONLY && !gateRef.current) {
     gateRef.current = createTurnstileGate({ sitekey: VITE_TURNSTILE_SITEKEY })
   }
 
@@ -44,6 +52,34 @@ const App: React.FunctionComponent = () => {
     }
   }, [])
 
+  useEffect(() => {
+    if (!local) return
+    onLanguageChange(CodeLanguage.JAVASCRIPT)
+    const timer = setTimeout(() => onChange(localExample()), 0)
+    let live = true
+    void prepareLocalKernel('chromium').catch(error => { if (live) setKernelError(String(error)) })
+    return () => {
+      live = false
+      clearTimeout(timer)
+      cancelLocalExecution()
+      void resetLocalKernel('Local editor closed').catch(() => undefined)
+      releaseLocalFiles()
+    }
+  }, [local])
+
+  const resetLinux = async () => {
+    setResetting(true)
+    setKernelError('')
+    try {
+      await resetLocalKernel()
+      await prepareLocalKernel('chromium')
+    } catch (error) {
+      setKernelError(String(error))
+    } finally {
+      setResetting(false)
+    }
+  }
+
   const handleExecution = async (): Promise<void> => {
     if (runningRef.current) {
       return
@@ -52,12 +88,12 @@ const App: React.FunctionComponent = () => {
     setRunning(true)
     setResponse(null)
 
-    trackEvent()
+    if (!local) trackEvent()
     try {
       // Keep the loader off until the widget has a token so an interactive
       // challenge is not covered by the editor backdrop (z-index 10).
-      const turnstileToken = await gateRef.current!.getToken(turnstileRef.current)
-      if (gateRef.current!.mode === 'cloudflare' && !turnstileToken) {
+      const turnstileToken = local ? '' : await gateRef.current!.getToken(turnstileRef.current)
+      if (!local && gateRef.current!.mode === 'cloudflare' && !turnstileToken) {
         throw new Error('Could not complete bot check. Please try again.')
       }
       setLoading(true)
@@ -66,7 +102,7 @@ const App: React.FunctionComponent = () => {
         setLoading(false)
         onChangeRightPanelMode(false)
         setResponse(partial)
-      })
+      }, { mode: executionMode })
       setResponse(result)
     } catch (error) {
       setResponse({ error: String(error) })
@@ -102,19 +138,45 @@ const App: React.FunctionComponent = () => {
                       <span>Editor</span>
                       <HStack spacing={10} align="center">
                         <div ref={turnstileRef} />
-                        <CodeLanguageSelector codeLanguage={codeLanguage} onLanguageChange={onLanguageChange} />
+                        {LOCAL_ONLY ? <span>This browser</span> : <SelectPicker<ExecutionMode>
+                          aria-label="Execution location"
+                          data={[{ label: 'Server', value: 'server' }, { label: 'This browser (experimental)', value: 'unkernel' }]}
+                          value={executionMode} searchable={false} cleanable={false} disabled={running}
+                          style={{ width: 200 }}
+                          onChange={value => {
+                            if (!value) return
+                            const query = new URLSearchParams(location.search)
+                            if (value === 'unkernel') query.set('execution', value)
+                            else query.delete('execution')
+                            history.replaceState(null, '', `${location.pathname}?${query}`)
+                            onExecutionModeChange(value)
+                          }}
+                        />}
+                        {local ? <span>Chromium · JavaScript</span>
+                          : <CodeLanguageSelector codeLanguage={codeLanguage} onLanguageChange={onLanguageChange} />}
                         <IconButton onClick={handleExecution} icon={<PlayIcon />} disabled={running}>
                             Run
                         </IconButton>
+                        {local && running && <button onClick={cancelLocalExecution}>Cancel</button>}
                       </HStack>
                     </HStack>
                   }
                 >
+                  {local && <div style={{ margin: 8 }}>
+                    <p>Linux stays ready between Runs. Each Run starts a new Node process and browser.
+                      Files and processes outside the Run folder persist until Reset or 15 idle minutes.</p>
+                    <p>External websites need a configured network relay. The supplied example works offline.</p>
+                    <button onClick={resetLinux} disabled={running || resetting}>
+                      {resetting ? 'Resetting Linux…' : 'Reset Linux'}
+                    </button>
+                    {kernelError && <p role="alert">{kernelError}</p>}
+                    <LocalProgress />
+                  </div>}
                   <Editor onExecution={handleExecutionRef} />
                 </Panel>
               </Col>
               <Col span={{ xs: 24, md: 12 }} minw={0} display="flex" direction="column" data-testid="app-examples-column">
-                <RightPanel resp={resp} />
+                <RightPanel resp={resp} local={local} />
               </Col>
             </Row>
           </Grid>

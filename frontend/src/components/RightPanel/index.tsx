@@ -11,13 +11,14 @@ import type { ExecutionResponse } from '../../utils'
 
 interface RightPanelProps {
     resp: ExecutionResponse | null;
+    local?: boolean;
 }
 
 const getHeaderText = (mode: boolean): string => {
     return mode ? "Output" : "Examples"
 }
 
-const RightPanel: React.FunctionComponent<RightPanelProps> = ({ resp }) => {
+const RightPanel: React.FunctionComponent<RightPanelProps> = ({ resp, local }) => {
     const { rightPanelMode, onChangeRightPanelMode } = useContext(CodeContext)
     const handleShowExamplesClick = (): void => onChangeRightPanelMode(!rightPanelMode)
 
@@ -38,7 +39,7 @@ const RightPanel: React.FunctionComponent<RightPanelProps> = ({ resp }) => {
                         <Button onClick={handleShowExamplesClick} data-test-id="toggel-right-panel">
                             Show {getHeaderText(rightPanelMode)}
                         </Button>
-                        <ShareButton />
+                        {!local && <ShareButton />}
                     </HStack>
                 </HStack>
             }

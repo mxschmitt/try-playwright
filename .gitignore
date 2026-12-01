@@ -7,3 +7,6 @@ data/
 .eslintcache
 *.key
 *.crt
+
+# Generated experimental browser-local SDK and guest image
+frontend/public/unkernel/

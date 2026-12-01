@@ -38,3 +38,7 @@ kubectl apply -f k8/
 `upgrade_k3s_containers.sh` (run from cron every 15 minutes) deploys `origin/main` once its CI run is green: it regenerates and applies `k8/` with `/etc/try-playwright/env`, deletes resources listed in `RETIRED_RESOURCES`, pulls the images, restarts the app deployments and checks control and object storage health. When removing a manifest from `k8/`, add its resources to `RETIRED_RESOURCES`.
 
 For more information about the infrastructure and contributing, see [here](./CONTRIBUTING.md).
+
+An opt-in, source-only experiment can run JavaScript and Chromium inside the
+visiting browser with Unkernel. See [setup, guest image requirements and
+limitations](./UNKERNEL.md).

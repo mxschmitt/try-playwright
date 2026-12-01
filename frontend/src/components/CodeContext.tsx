@@ -4,6 +4,9 @@ import { Example, Examples } from '../examples'
 
 import useDebounceCallback from '../hooks/useDebounceCallback'
 import { determineCode, determineLanguage, pushNewURL } from '../utils'
+import { initialExecutionMode, localExample, type ExecutionMode } from '../unkernelExecution'
+
+const localExamples: Example[] = [{ id: 'local-chromium', title: 'Chromium: offline page', code: localExample() }]
 
 
 interface CodeContextContent {
@@ -15,6 +18,8 @@ interface CodeContextContent {
     onChange: (code: string) => void;
     rightPanelMode: boolean;
     onChangeRightPanelMode: (val: boolean) => void;
+    executionMode: ExecutionMode;
+    onExecutionModeChange: (mode: ExecutionMode) => void;
 }
 
 export const CodeContext = createContext<CodeContextContent>({
@@ -26,6 +31,8 @@ export const CodeContext = createContext<CodeContextContent>({
     onChange: () => null,
     rightPanelMode: true,
     onChangeRightPanelMode: () => null,
+    executionMode: 'server',
+    onExecutionModeChange: () => null,
 })
 
 type CodeContextProviderProps = {
@@ -34,11 +41,12 @@ type CodeContextProviderProps = {
 
 const CodeContextProvider: React.FC<CodeContextProviderProps> = ({ children }) => {
     const [code, setCode] = useState<string>("")
+    const [executionMode, setExecutionMode] = useState<ExecutionMode>(initialExecutionMode)
     // Mailbox for execution: setState does not update `code` in this click or
     // after await (Turnstile). A useEffect copy is still stale in that click.
     const latestCode = useRef(code)
-    const [rightPanelMode, setRightPanelMode] = useState(true)
-    const [codeLanguage, setCodeLanguage] = useState<CodeLanguage>(determineLanguage())
+    const [rightPanelMode, setRightPanelMode] = useState(initialExecutionMode() !== 'unkernel')
+    const [codeLanguage, setCodeLanguage] = useState<CodeLanguage>(initialExecutionMode() === 'unkernel' ? CodeLanguage.JAVASCRIPT : determineLanguage())
 
     const updateCode = (next: string) => {
         latestCode.current = next
@@ -57,7 +65,7 @@ const CodeContextProvider: React.FC<CodeContextProviderProps> = ({ children }) =
         debouncedCallback()
     }, [code, debouncedCallback])
 
-    const examples = Examples[codeLanguage]
+    const examples = executionMode === 'unkernel' ? localExamples : Examples[codeLanguage]
 
     // determine the code which should be loaded on the application start
     useEffect(() => {
@@ -87,7 +95,9 @@ const CodeContextProvider: React.FC<CodeContextProviderProps> = ({ children }) =
             examples,
             onChange: updateCode,
             rightPanelMode,
-            onChangeRightPanelMode: setRightPanelMode
+            onChangeRightPanelMode: setRightPanelMode,
+            executionMode,
+            onExecutionModeChange: setExecutionMode
         }}>
             {children}
         </CodeContext.Provider>
