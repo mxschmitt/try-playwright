@@ -25,6 +25,9 @@ const ResponseFile: React.FunctionComponent<ResponseFileProps> = ({ file }) => {
         </video>
     }
     if (extension === ".zip") {
+        if (publicURL.startsWith('blob:')) {
+            return <a href={publicURL} download={fileName}>Download trace</a>
+        }
         const traceViewerURL = `https://trace.playwright.dev/?trace=${encodeURIComponent(new URL(publicURL, window.location.href).toString())}`
         return <span>
                 &nbsp;-&nbsp;

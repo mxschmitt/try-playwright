@@ -23,6 +23,14 @@ const frontendRoot = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'browser-local-html',
+      transformIndexHtml(html) {
+        if (process.env.VITE_LOCAL_ONLY !== '1') return html
+        return html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,
+          script => script.includes('type="module"') ? script : '')
+      },
+    },
     react(),
     storyTypes({
       prefix: packageJSON.name,
@@ -30,10 +38,22 @@ export default defineConfig({
       outFile: path.resolve(frontendRoot, 'playwright/gallery/stories.d.ts'),
     }),
   ],
+  preview: {
+    host: '127.0.0.1',
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
+  },
   define: {
     'process.env': {}
   },
   server: {
+    host: '127.0.0.1',
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
     proxy: {
       '/service/': 'https://try.playwright.tech',
       '/file-uploads/': 'https://try.playwright.tech'

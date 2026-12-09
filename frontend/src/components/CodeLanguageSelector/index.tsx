@@ -28,11 +28,14 @@ const data = [
 type CodeLanguageSelectorProps = {
   onLanguageChange: (newLanguage: CodeLanguage) => void;
   codeLanguage: CodeLanguage;
+  disabled?: boolean;
 }
 
-const CodeLanguageSelector: React.FC<CodeLanguageSelectorProps> = ({ onLanguageChange, codeLanguage }) => {
+const CodeLanguageSelector: React.FC<CodeLanguageSelectorProps> = ({ onLanguageChange, codeLanguage, disabled }) => {
   return (
     <SelectPicker<CodeLanguage>
+      aria-label="Language"
+      disabled={disabled}
       data={data}
       style={{ width: 140 }}
       searchable={false}
