@@ -1,4 +1,4 @@
-import { LOCAL_ONLY } from './unkernelExecution'
+import { LOCAL_ONLY } from './execution/preferences'
 import ReactDOM from 'react-dom/client'
 import * as Sentry from '@sentry/browser';
 import 'rsuite/dist/rsuite.min.css';

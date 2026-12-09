@@ -1,107 +1,6 @@
-import { initialExecutionMode, localExample, runLocalCode, type ExecutionMode } from './unkernelExecution'
-import { CodeLanguage, LANGUAGES } from "./constants";
-import { Example } from "./examples";
-
-export interface FileWrapper {
-  publicURL: string;
-  fileName?: string;
-  extension: string;
-}
-
-export type ExecutionResponse = Partial<{
-  success: boolean
-  error: string
-  version: string;
-  duration?: number;
-  files: FileWrapper[];
-  output: string;
-}>
-
-export const runCode = async (
-  code: string,
-  codeLanguage: CodeLanguage,
-  turnstileToken: string,
-  onUpdate?: (resp: ExecutionResponse) => void,
-  execution?: { mode: ExecutionMode },
-): Promise<ExecutionResponse> => {
-  if (execution?.mode === 'unkernel' || initialExecutionMode() === 'unkernel') {
-    if (codeLanguage !== CodeLanguage.JAVASCRIPT) return { error: 'Browser-local mode supports JavaScript only.' }
-    return runLocalCode(code, onUpdate)
-  }
-  if (codeLanguage === CodeLanguage.PLAYWRIGHT_TEST)
-    codeLanguage = CodeLanguage.JAVASCRIPT
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "Accept": "text/event-stream",
-  }
-  if (window.__TRY_PLAYWRIGHT_TEST_ID__) {
-    headers["X-Test-ID"] = window.__TRY_PLAYWRIGHT_TEST_ID__
-  }
-  const resp = await fetch("/service/control/run", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      code,
-      language: codeLanguage,
-      token: turnstileToken,
-    })
-  })
-
-  if (resp.status === 429) {
-    return { error: "You are rate limited, please try again in a few minutes." }
-  }
-  if (resp.status === 202) {
-    const body = await resp.json() as { id?: string }
-    if (!body.id) {
-      return { error: "Execution was not successful, please try again in a few minutes." }
-    }
-    return watchRunLogs(body.id, onUpdate)
-  }
-  if (!resp.ok) {
-    if (resp.headers.get("Content-Type")?.includes("application/json")) {
-      return await resp.json()
-    }
-    return { error: "Execution was not successful, please try again in a few minutes." }
-  }
-  return await resp.json()
-}
-
-const watchRunLogs = (id: string, onUpdate?: (resp: ExecutionResponse) => void): Promise<ExecutionResponse> => {
-  return new Promise((resolve, reject) => {
-    const es = new EventSource(`/service/control/run/${encodeURIComponent(id)}/log-watch`)
-    let output = ""
-    let settled = false
-    const finish = (value: ExecutionResponse) => {
-      if (settled) {
-        return
-      }
-      settled = true
-      es.close()
-      resolve(value)
-    }
-    es.addEventListener("log", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as { line?: string }
-      const line = data.line ?? ""
-      output = output ? `${output}\n${line}` : line
-      onUpdate?.({ output })
-    })
-    es.addEventListener("done", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as ExecutionResponse
-      if (data.output === undefined || data.output === "") {
-        data.output = output
-      }
-      finish(data)
-    })
-    es.onerror = () => {
-      if (settled) {
-        return
-      }
-      settled = true
-      es.close()
-      reject(new Error("log watch failed"))
-    }
-  })
-}
+import { CodeLanguage, LANGUAGES } from './constants'
+import type { Example } from './examples'
+export type { ExecutionResponse, FileWrapper } from './execution/types'
 
 declare global {
   interface Window {
@@ -126,11 +25,13 @@ const fetchSharedCode = async (code: string): Promise<string | null> => {
   return await resp.text()
 }
 
-export const determineCode = async (setCode: ((code: string) => void), examples: Example[]): Promise<void> => {
-  if (initialExecutionMode() === 'unkernel') return setCode(localExample())
+export const determineCode = async (
+  setCode: (code: string) => void, examples: Example[],
+  options: { allowSharing?: boolean; storageKey?: string } = {},
+): Promise<void> => {
   const urlParams = new URLSearchParams(window.location.search);
-  const localStorageCode = window.localStorage && window.localStorage.getItem("code")
-  if (urlParams.has("s")) {
+  const localStorageCode = window.localStorage && window.localStorage.getItem(options.storageKey ?? "code")
+  if (options.allowSharing !== false && urlParams.has("s")) {
     const key = urlParams.get("s")
     if (key) {
       const sharedCode = await fetchSharedCode(key)

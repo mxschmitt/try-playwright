@@ -2,7 +2,8 @@ import { useState, useContext, useEffect, useRef } from 'react';
 import { Col, Container, Content, CustomProvider, Grid, HStack, IconButton, Loader, Panel, Row, SelectPicker } from 'rsuite'
 import PlayIcon from '@rsuite/icons/PlayOutline';
 
-import { ExecutionResponse, runCode, trackEvent } from '../../utils'
+import { trackEvent } from '../../utils'
+import { executionBackends, getExecutionBackend, LOCAL_ONLY, type ExecutionMode, type ExecutionResponse } from '../../execution'
 import { createTurnstileGate, type TurnstileGate } from '../../turnstile'
 import RightPanel from '../RightPanel'
 import Header from '../Header'
@@ -13,9 +14,6 @@ import { CodeContext } from '../CodeContext'
 import CodeLanguageSelector from '../CodeLanguageSelector';
 import useDarkMode from '../../hooks/useDarkMode';
 import styles from './index.module.css'
-import { CodeLanguage } from '../../constants'
-import { LOCAL_ONLY, localExample, cancelLocalExecution,
-  prepareLocalKernel, resetLocalKernel, releaseLocalFiles, type ExecutionMode } from '../../unkernelExecution'
 import LocalProgress from '../LocalProgress'
 
 const VITE_TURNSTILE_SITEKEY = '0x4AAAAAAA_K0T_2LZ0rgUtv';
@@ -28,9 +26,12 @@ const filledPanelBody = {
 } as const
 
 const App: React.FunctionComponent = () => {
-  const { getCode, onChange, onChangeRightPanelMode, codeLanguage, onLanguageChange,
+  const { getCode, onChangeRightPanelMode, codeLanguage, onLanguageChange,
     executionMode, onExecutionModeChange } = useContext(CodeContext)
-  const local = executionMode === 'unkernel'
+  const backend = getExecutionBackend(executionMode)
+  const session = backend.session
+  const local = Boolean(session)
+  const activation = useRef(0)
   const [kernelError, setKernelError] = useState('')
   const [resetting, setResetting] = useState(false)
   const [loading, setLoading] = useState<boolean>(false)
@@ -53,64 +54,71 @@ const App: React.FunctionComponent = () => {
   }, [])
 
   useEffect(() => {
-    if (!local) return
-    onLanguageChange(CodeLanguage.JAVASCRIPT)
-    const timer = setTimeout(() => onChange(localExample()), 0)
-    let live = true
-    void prepareLocalKernel('chromium').catch(error => { if (live) setKernelError(String(error)) })
+    const generation = ++activation.current
+    setResponse(null)
+    setKernelError('')
+    setResetting(false)
+    void session?.prepare().catch(error => {
+      if (activation.current === generation) setKernelError(String(error))
+    })
     return () => {
-      live = false
-      clearTimeout(timer)
-      cancelLocalExecution()
-      void resetLocalKernel('Local editor closed').catch(() => undefined)
-      releaseLocalFiles()
+      ++activation.current
+      session?.cancel()
+      // The runtime retains failed shutdowns as a barrier to another boot.
+      void session?.dispose().catch(() => undefined)
     }
-  }, [local])
+  }, [backend, session])
 
   const resetLinux = async () => {
+    if (!session || resetting || runningRef.current) return
+    const generation = ++activation.current
     setResetting(true)
     setKernelError('')
+    setResponse(null)
     try {
-      await resetLocalKernel()
-      await prepareLocalKernel('chromium')
+      await session.reset()
+      if (activation.current !== generation) return
+      await session.prepare()
     } catch (error) {
-      setKernelError(String(error))
+      if (activation.current === generation) setKernelError(String(error))
     } finally {
-      setResetting(false)
+      if (activation.current === generation) setResetting(false)
     }
   }
 
   const handleExecution = async (): Promise<void> => {
-    if (runningRef.current) {
-      return
-    }
+    if (runningRef.current || resetting) return
+    const generation = activation.current
+    const current = () => activation.current === generation
     runningRef.current = true
     setRunning(true)
     setResponse(null)
 
-    if (!local) trackEvent()
+    if (backend.requiresToken) trackEvent()
     try {
-      // Keep the loader off until the widget has a token so an interactive
-      // challenge is not covered by the editor backdrop (z-index 10).
-      const turnstileToken = local ? '' : await gateRef.current!.getToken(turnstileRef.current)
-      if (!local && gateRef.current!.mode === 'cloudflare' && !turnstileToken) {
+      // Leave an interactive challenge visible until it produces a token.
+      const token = backend.requiresToken ? await gateRef.current!.getToken(turnstileRef.current) : ''
+      if (!current()) return
+      if (backend.requiresToken && gateRef.current!.mode === 'cloudflare' && !token) {
         throw new Error('Could not complete bot check. Please try again.')
       }
       setLoading(true)
-      // After await: do not use render-time `code` (stale vs example select).
-      const result = await runCode(getCode(), codeLanguage, turnstileToken, (partial) => {
+      const result = await backend.run({ code: getCode(), language: codeLanguage, token }, partial => {
+        if (!current()) return
         setLoading(false)
         onChangeRightPanelMode(false)
         setResponse(partial)
-      }, { mode: executionMode })
-      setResponse(result)
+      })
+      if (current()) setResponse(result)
     } catch (error) {
-      setResponse({ error: String(error) })
+      if (current()) setResponse({ error: String(error) })
     } finally {
       runningRef.current = false
-      setRunning(false)
-      setLoading(false)
-      onChangeRightPanelMode(false)
+      if (current()) {
+        setRunning(false)
+        setLoading(false)
+        onChangeRightPanelMode(false)
+      }
     }
   }
   handleExecutionRef.current = handleExecution
@@ -140,24 +148,28 @@ const App: React.FunctionComponent = () => {
                         <div ref={turnstileRef} />
                         {LOCAL_ONLY ? <span>This browser</span> : <SelectPicker<ExecutionMode>
                           aria-label="Execution location"
-                          data={[{ label: 'Server', value: 'server' }, { label: 'This browser (experimental)', value: 'unkernel' }]}
+                          data={executionBackends.map(({ id, label }) => ({ label, value: id }))}
                           value={executionMode} searchable={false} cleanable={false} disabled={running}
                           style={{ width: 200 }}
                           onChange={value => {
-                            if (!value) return
+                            if (!value || value === executionMode) return
+                            ++activation.current
+                            setResponse(null)
+                            setKernelError('')
+                            setResetting(false)
                             const query = new URLSearchParams(location.search)
                             if (value === 'unkernel') query.set('execution', value)
                             else query.delete('execution')
-                            history.replaceState(null, '', `${location.pathname}?${query}`)
+                            history.replaceState(null, '', `${location.pathname}${query.size ? `?${query}` : ''}${location.hash}`)
                             onExecutionModeChange(value)
                           }}
                         />}
                         {local ? <span>Chromium · JavaScript</span>
-                          : <CodeLanguageSelector codeLanguage={codeLanguage} onLanguageChange={onLanguageChange} />}
-                        <IconButton onClick={handleExecution} icon={<PlayIcon />} disabled={running}>
+                          : <CodeLanguageSelector codeLanguage={codeLanguage} onLanguageChange={onLanguageChange} disabled={running} />}
+                        <IconButton onClick={handleExecution} icon={<PlayIcon />} disabled={running || resetting}>
                             Run
                         </IconButton>
-                        {local && running && <button onClick={cancelLocalExecution}>Cancel</button>}
+                        {local && running && <button onClick={() => session?.cancel()}>Cancel</button>}
                       </HStack>
                     </HStack>
                   }
@@ -176,7 +188,7 @@ const App: React.FunctionComponent = () => {
                 </Panel>
               </Col>
               <Col span={{ xs: 24, md: 12 }} minw={0} display="flex" direction="column" data-testid="app-examples-column">
-                <RightPanel resp={resp} local={local} />
+                <RightPanel resp={resp} allowSharing={backend.supportsSharing} />
               </Col>
             </Row>
           </Grid>

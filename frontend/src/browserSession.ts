@@ -1,4 +1,4 @@
-import type { ExecutionResponse } from './utils'
+import type { ExecutionResponse } from './execution/types'
 import { readConfig, type Config, type LocalEngine } from './unkernelExecution'
 import { collectLocalFiles, createWorkFs, releaseWorkFiles } from './localWork'
 

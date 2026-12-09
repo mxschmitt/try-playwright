@@ -1,4 +1,4 @@
-import type { ExecutionResponse } from './utils'
+import type { ExecutionResponse } from './execution/types'
 
 const blobs = new Set<string>()
 export function releaseWorkFiles(): void {

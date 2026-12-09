@@ -1,4 +1,4 @@
-import { useEffect, useContext } from 'react'
+import { useEffect, useContext, useRef } from 'react'
 import { IconButton, Notification, toaster } from 'rsuite'
 import ShareIcon from '@rsuite/icons/ShareOutline';
 import { CodeContext } from '../CodeContext'
@@ -6,6 +6,11 @@ import { pushNewURL } from '../../utils'
 
 const ShareButton: React.FunctionComponent = () => {
     const { code, codeLanguage, examples } = useContext(CodeContext)
+    const active = useRef(true)
+    useEffect(() => {
+        active.current = true
+        return () => { active.current = false }
+    }, [])
     const handleOnClick = async (): Promise<void> => {
         const urlParams = new URLSearchParams(window.location.search);
         urlParams.delete("e")
@@ -18,6 +23,7 @@ const ShareButton: React.FunctionComponent = () => {
                 method: "POST",
                 body: code,
             })
+            if (!active.current) return
             if (!resp.ok) {
                 if (resp.status === 429) {
                     toaster.push(
@@ -35,6 +41,7 @@ const ShareButton: React.FunctionComponent = () => {
                 return
             }
             const body = await resp.json()
+            if (!active.current) return
             urlParams.set("s", body?.key)
         } else {
             urlParams.set("e", example.id)
@@ -42,6 +49,7 @@ const ShareButton: React.FunctionComponent = () => {
         const newURL = pushNewURL(urlParams)
         navigator.clipboard.writeText(newURL)
             .then(() => {
+                if (!active.current) return
                 toaster.push(
                     <Notification type="success" header="info">
                         Successfully copied link to the clipboard
@@ -49,6 +57,7 @@ const ShareButton: React.FunctionComponent = () => {
                 );
             })
             .catch(() => {
+                if (!active.current) return
                 toaster.push(
                     <Notification type="error" header="info">
                         Failed to copy link to the clipboard

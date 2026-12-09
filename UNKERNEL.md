@@ -16,6 +16,22 @@ teardown; this is not a persistent background runtime.
 If cleanup cannot confirm that the old worker stopped, later session creation
 remains blocked until the page reloads. Reset does not clear that unknown state.
 
+## Execution boundary
+
+`frontend/src/execution/` exposes an `ExecutionBackend` with a shared request,
+streaming updates and response, plus explicit languages, sharing and bot-check
+capabilities. Its optional session interface owns prepare, reset, cancel and
+dispose. The server adapter preserves the existing HTTP/SSE contract; the
+browser adapter lazily imports the guest runtime. Selecting Server never
+consults the URL again and does not load the SDK or start Linux.
+
+The editor keeps a separate draft and language for each backend. Returning to
+Server restores its draft, including Python, Java, .NET and Playwright Test
+selections. Browser mode currently accepts JavaScript only. Late shared-code
+responses cannot overwrite newer edits or another backend's draft. Mode
+changes clear output and close the departing session; pending imports, resets
+and preparation errors cannot reactivate or update a later selection.
+
 ## Prepare assets
 
 A clone contains source, not a guest image or precompiled SDK assets.
