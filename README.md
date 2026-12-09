@@ -42,3 +42,7 @@ For more information about the infrastructure and contributing, see [here](./CON
 An opt-in, source-only experiment can run JavaScript and Chromium inside the
 visiting browser with Unkernel. See [setup, guest image requirements and
 limitations](./UNKERNEL.md).
+
+For a browser-only static preview, see [Vercel setup and deployment
+verification](./DEPLOYMENT.md). It uses a separately supplied, checksum-pinned
+Chromium image and requires no execution service.
