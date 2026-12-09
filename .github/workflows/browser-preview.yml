@@ -1,0 +1,29 @@
+name: Browser preview packaging
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/browser-preview.yml'
+      - 'tools/unkernel/**'
+      - 'vercel.json'
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/browser-preview.yml'
+      - 'tools/unkernel/**'
+      - 'vercel.json'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Verify image acquisition and static delivery controls
+        run: node --test tools/unkernel/prepare-preview.test.mjs
