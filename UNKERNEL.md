@@ -25,6 +25,13 @@ dispose. The server adapter preserves the existing HTTP/SSE contract; the
 browser adapter lazily imports the guest runtime. Selecting Server never
 consults the URL again and does not load the SDK or start Linux.
 
+The App imports only `execution/react`: a generic controller, execution controls
+and execution status. The controller coordinates capabilities and session
+operations; URL serialization lives in execution preferences. A separate
+presentation registry supplies browser-only labels, Linux help, Reset controls
+and progress. Backend transport contracts remain independent of React, and App
+contains no backend IDs, runtime imports or kernel-specific behavior.
+
 The editor keeps a separate draft and language for each backend. Returning to
 Server restores its draft, including Python, Java, .NET and Playwright Test
 selections. Browser mode currently accepts JavaScript only. Late shared-code

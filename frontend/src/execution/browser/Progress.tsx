@@ -29,7 +29,7 @@ function kernelProgress(data: any): string {
   } as Record<string, string>)[data?.stage] ?? 'Preparing Linux'
 }
 
-export default function LocalProgress() {
+export default function BrowserProgress() {
   const [state, setState] = useState('Preparing Linux')
   const [rows, setRows] = useState<Row[]>([])
   const [sessionId, setSessionId] = useState<string>()
